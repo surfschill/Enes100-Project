@@ -7,14 +7,18 @@
 
 
 void setup() {
-    
-setupMotors();      // ← missing: set the motor pins as outputs FIRST
+  setupMotors();
   stopMotors();
+  setupMissionSensors();   // button pins
   visionBegin();
   visionPrint("Setup done");
   delay(2000);
 
   goToMission();
+  stopMotors();
+  doMission();             // count candles, creep up, read topography, send results
+  //navigateObstacles();
+  //goToGoal();
   stopMotors();
   visionPrint("Finished");
 }

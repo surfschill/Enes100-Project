@@ -1,14 +1,6 @@
 #include "Arduino.h"
-#include "Enes100.h"
 #include "motors.h"
-
-const int LEFT_EN   = 9;      // ENB  (PWM ~9)
-const int LEFT_IN1  = 10;     // IN3
-const int LEFT_IN2  = 11;     // IN4
-
-const int RIGHT_EN  = 6;      
-const int RIGHT_IN1 = 8;      
-const int RIGHT_IN2 = 7;
+#include "config.h"
 
 void setupMotors() {
   pinMode(LEFT_EN, OUTPUT);  pinMode(LEFT_IN1, OUTPUT);  pinMode(LEFT_IN2, OUTPUT);

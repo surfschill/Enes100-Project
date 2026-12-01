@@ -1,24 +1,15 @@
-#ifndef VISION_H
-#define VISION_H
-#include <Arduino.h>
+#pragma once
 
-//This vision.h files tells the other Arduino files which vision funcs are available
+// Everything that talks to the vision system goes through here.
 
-//Connection functions
-bool ENES100isconnected();
-BYTE ENES100state();
-// Initialization
-void  visionBegin();
+void  visionBegin();                     
 
-// Visibility
-bool  isVisible();
-// Coordinate Acquisition
+bool  isVisible();                       // can the camera see our marker?
 float getX();
 float getY();
-float getTheta();
-// Communication
-void  visionPrint(const char* msg);
-//Mision Results
-void  sendMissionResults(int candles, int topography);  
+float getTheta();                        
 
-#endif
+void  visionPrint(const char* msg);
+void  visionPrintValue(const char* label, float value);
+
+void  sendMissionResults(int candles, int topography);   // topography: 0=A, 1=B, 2=C, -1=unknown
