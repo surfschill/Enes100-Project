@@ -102,4 +102,72 @@ const int   BACKUP_MS   = 700;   // back away from the mission site before turni
 // ============= GOAL =============
 const float GOAL_LANE_Y = 0.5;   // 0.5 = bottom half (LOG),  1.5 = top half (LIMBO)
 const float GOAL_X      = 3.70;  // drive until the marker passes this x
-const int   GOAL_SPEED  = 255;   // full power to climb the log
+const int   GOAL_SPEED  = 255;   // full power to clim
+
+// FOR NAVIGATION
+
+// ========== ARENA DIMENSIONS ==========
+
+const float ARENA_X = 4.0;
+const float ARENA_Y = 2.0;
+
+// Minimum center-to-border distance
+const float BORDER_MARGIN = 0.25;
+
+// ========== OBSTACLE LANES ==========
+
+const int NUM_LANES = 3;
+
+const float LANES[NUM_LANES] = {
+  0.5, 1.0, 1.5
+};
+
+const int GOAL_LANE = 0;
+
+// ========== NAVIGATION COORDINATES ==========
+
+// Starting position
+const float START_X = 0.50;
+const float START_Y = 1.00;
+const float START_THETA = 0.0;
+
+// First navigation checkpoint
+const float CHECKPOINT_X = 1.00;
+const float CHECKPOINT_Y = 1.00;
+
+// Obstacle columns
+const float FIRST_COLUMN_X = 1.40;
+const float SECOND_COLUMN_X = 2.20;
+const float BETWEEN_COLUMNS_X = 1.80;
+
+// Open zone
+const float OPEN_ZONE_X = 2.80;
+
+// Final log
+const float LOG_ALIGN_X = 3.10;
+const float LOG_X = 3.40;
+
+// Goal position
+const float GOAL_X = 3.70;
+const float GOAL_Y = 0.50;
+
+// ========== SENSOR SETTINGS ==========
+
+// Distances in centimeters
+const float LOOK_DIST = 55.0;
+const float STOP_DIST = 20.0;
+
+const int SETTLE_MS = 200;
+
+// ========== MOTOR SETTINGS ==========
+
+const int NORMAL_SPEED = 180;
+const int RUMBLE_SPEED = 210;
+const int LOG_SPEED = 230;
+
+const float POSITION_TOL = 0.03;
+const float HEADING_TOL = 0.08;
+
+const unsigned long MOVE_TIMEOUT = 12000;
+
+
