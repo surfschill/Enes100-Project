@@ -14,6 +14,7 @@ void waitForVisible() {
 }
 
 // Stop and wait long enough for the vision system to send a fresh reading
+// (it only updates ~3 times a second and lags behind).
 static void stopAndSettle() {
   stopMotors();
   delay(SETTLE_MS);
@@ -21,11 +22,13 @@ static void stopAndSettle() {
 }
 
 // ================= spinning =================
+// Clockwise = left forward, right back.
 void spinClockwise(int speed)        { setMotors(speed, -speed); }   // theta goes DOWN
 void spinCounterClockwise(int speed) { setMotors(-speed, speed); }   // theta goes UP
 
 // ================= which way are we facing? =================
-
+// True if theta t is within `tol` of the direction dir.
+//   FACE_UP = 1.57   FACE_DOWN = -1.57   FACE_RIGHT = 0   FACE_LEFT = 3.14 (same as -3.14)
 static bool isFacing(float t, int dir, float tol) {
   if (dir == FACE_UP)    return (t > 1.57 - tol  && t < 1.57 + tol);
   if (dir == FACE_DOWN)  return (t > -1.57 - tol && t < -1.57 + tol);
@@ -35,6 +38,7 @@ static bool isFacing(float t, int dir, float tol) {
 }
 
 // Pick the short way round, using the half-circle rule.
+// Returns true = spin counter-clockwise (theta goes up), false = clockwise.
 static bool shortWayIsCounterClockwise(float t, int dir) {
   bool rightHalf = (t > -1.57 && t < 1.57);
   bool topHalf   = (t > 0);
@@ -46,7 +50,9 @@ static bool shortWayIsCounterClockwise(float t, int dir) {
 }
 
 // ================= turning =================
-
+// Stage 1: spin until roughly facing dir (stops a bit early because vision lags).
+// Stage 2: stop, wait for a fresh reading, small bump, repeat until inside TURN_TOL.
+//          If it overshot, the next bump automatically goes back the other way.
 void turnToFace(int dir) {
   // ---- Stage 1: rough turn ----
   while (true) {
@@ -59,12 +65,12 @@ void turnToFace(int dir) {
     delay(20);
   }
   stopAndSettle();
-
+  
   // ---- Stage 2: small bumps ----
   for (int i = 0; i < MAX_ADJUSTS; i++) {
     float t = getTheta();
     if (isFacing(t, dir, TURN_TOL)) break;      // close enough: done
-
+  
     if (shortWayIsCounterClockwise(t, dir)) spinCounterClockwise(ADJUST_SPEED);
     else                                    spinClockwise(ADJUST_SPEED);
     delay(ADJUST_MS);
@@ -80,54 +86,52 @@ void turnToFaceLeft()  { turnToFace(FACE_LEFT); }
 void turnToFaceRight() { turnToFace(FACE_RIGHT); }
 
 // ================= lining up on x =================
+// Before the long drive: get onto the line x = laneX first.
+// Faces left or right, drives slowly until x is close, then stops.
 void lineUpOnX(float laneX) {
   waitForVisible();
   float x = getX();
   if (x > laneX - X_TOL && x < laneX + X_TOL) return;   // already on the line
 
-  if (x > laneX) {
-    // Too far right: face left and drive until x drops to the line
-    turnToFaceLeft();
-    while (true) {
+  bool facingRight = (x < laneX);                        // line is to the right: face right
+  turnToFace(facingRight ? FACE_RIGHT : FACE_LEFT);
+  float aim = facingRight ? 0.0 : 3.14;
+
+  for (int attempt = 0; attempt < MAX_Y_ADJUSTS; attempt++) {
+    stopAndSettle();
+    float err = laneX - getX();                          // + = line is at a bigger x
+      if (err > -X_LINEUP_TOL && err < X_LINEUP_TOL) break;   // close enough: done           // close enough: done
+
+    // Facing right: bigger x is forward. Facing left: smaller x is forward.
+    bool goForward   = facingRight ? (err > 0) : (err < 0);
+    int  speed       = goForward ? Y_MOVE_SPEED : -Y_MOVE_SPEED;
+    bool targetRight = (err > 0);
+
+    unsigned long start = millis();
+    while (millis() - start < 4000) {
       waitForVisible();
-      if (getX() <= laneX + LINEUP_EARLY) break;        // stop a bit early (it coasts)
-      setMotors(SLOW_SPEED, SLOW_SPEED);
+      float e = laneX - getX();
+      if ((e > 0) != targetRight) break;                 // passed it
+      if (e > -Y_EARLY && e < Y_EARLY) break;            // close: stop, it coasts the rest
+
+      // Hold the heading. Wrap the difference so facing left (+3.14 / -3.14) works.
+      float diff = getTheta() - aim;
+      if (diff >  3.14) diff -= 6.28;
+      if (diff < -3.14) diff += 6.28;
+      int c = (int)(diff * STEER_GAIN);
+      setMotors(speed + c, speed - c);
       delay(20);
     }
-  } else {
-    // Too far left: face right and drive until x rises to the line
-    turnToFaceRight();
-    while (true) {
-      waitForVisible();
-      if (getX() >= laneX - LINEUP_EARLY) break;
-      setMotors(SLOW_SPEED, SLOW_SPEED);
-      delay(20);
-    }
+    stopMotors();
   }
   stopAndSettle();
-
-  // If it Coasted past the line until close enough.
-  
-  bool facingLeft = (x > laneX);
-  for (int i = 0; i < 3; i++) {
-    float now = getX();
-    bool overshot = facingLeft ? (now < laneX - X_TOL) : (now > laneX + X_TOL);
-    if (!overshot) break;
-    visionPrintValue("Overshot, backing up from x: ", now);
-    while (true) {
-      waitForVisible();
-      float xb = getX();
-      if (facingLeft ? (xb >= laneX - LINEUP_EARLY) : (xb <= laneX + LINEUP_EARLY)) break;
-      setMotors(-SLOW_SPEED, -SLOW_SPEED);
-      delay(20);
-    }
-    stopAndSettle();
-  }
   visionPrintValue("Lined up at x: ", getX());
 }
 
 // ================= fixing the heading =================
-
+// Stop-and-bump until the OSV points at `aim` (within TURN_TOL).
+// Bumps in place turn a big OSV much better than steering while driving.
+// t > aim: pointing too far counter-clockwise -> bump clockwise (theta goes down).
 static void fixHeading(float aim) {
   stopAndSettle();
   visionPrintValue("Fixing heading, aim: ", aim);
@@ -233,18 +237,55 @@ void driveRightTo(float stopX, float laneY, int speed) {
   stopMotors();
 }
 
+// ================= moving to an exact y =================
+// Drive SLOWLY and steadily forward or backward (not bumps) toward targetY, stop a little
+// early (it coasts the rest), wait for a fresh reading, and check. If it's still more than
+// Y_TOL off (it overshot or stopped short), drive again toward it. Usually 1-2 tries.
+// facingUp = facing A (forward makes y bigger), otherwise facing B (forward makes y smaller).
+void fixY(float targetY, bool facingUp, float tol) {
+  for (int attempt = 0; attempt < MAX_Y_ADJUSTS; attempt++) {
+    stopAndSettle();
+    float err = targetY - getY();                  // + = target is at a bigger y
+    if (err > -tol && err < tol) break;            // close enough: done
+
+    // Facing up: bigger y is forward. Facing down: smaller y is forward.
+    bool goForward = facingUp ? (err > 0) : (err < 0);
+    int  speed = goForward ? Y_MOVE_SPEED : -Y_MOVE_SPEED;
+    bool targetAbove = (err > 0);                  // which side of the target we start on
+
+    float aim = facingUp ? 1.57 : -1.57;           // the straight direction to hold
+
+    unsigned long start = millis();
+    while (millis() - start < 3000) {              // never more than 3 s per try
+      waitForVisible();
+      float e = targetY - getY();
+      if ((e > 0) != targetAbove) break;           // already crossed the target: stop
+            float early = (attempt == 0) ? 0.08 : Y_EARLY;   // first (long) try: stop 8 cm early, it coasts
+      if (e > -early && e < early) break;              // nearly there: stop, it coasts the rest      // nearly there: stop, it coasts the rest
+
+      // Hold the heading while moving (forward OR backward), same steering as the drives:
+      // pointing too far counter-clockwise (t > aim) -> c > 0 -> turns back clockwise.
+      // This works the same way when backing up, so one formula covers both directions.
+      int c = (int)((getTheta() - aim) * STEER_GAIN);
+      setMotors(speed + c, speed - c);
+      delay(20);
+    }
+    stopMotors();
+  }
+  stopAndSettle();
+  visionPrintValue("Fixed y: ", getY());
+}
+
 // ================= changing lanes =================
 // Move straight up or down to the lane y = laneY, then face right again.
 void moveToLane(float laneY) {
   waitForVisible();
-  float x = getX(), y = getY();
+  float y = getY();
 
-  if (y < laneY - LANE_Y_TOL) {
-    turnToFaceUp();
-    driveUpTo(laneY - LINEUP_EARLY, x);       // stop a bit early (it coasts)
-  } else if (y > laneY + LANE_Y_TOL) {
-    turnToFaceDown();
-    driveDownTo(laneY + LINEUP_EARLY, x);
+  if (y < laneY - LANE_Y_TOL || y > laneY + LANE_Y_TOL) {
+    bool goUp = (y < laneY);
+    turnToFace(goUp ? FACE_UP : FACE_DOWN);
+      fixY(laneY, goUp, LANE_MOVE_TOL);   // facing the way we're going, so this drives forward           
   }
   stopAndSettle();
   turnToFaceRight();
